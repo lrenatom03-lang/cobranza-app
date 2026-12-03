@@ -92,6 +92,7 @@ export async function saveDB(db: DB): Promise<void> {
 export async function backupStatus(): Promise<{ exists: boolean; updatedAt?: string; counts?: { clients: number; invoices: number; promises: number; actions: number } }> {
   if (REMOTE_DB) {
     const client = await getPool();
+    await client.query('CREATE TABLE IF NOT EXISTS app_state_backup (id INT PRIMARY KEY, data JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())');
     const res = await client.query<{ data: DB; updated_at: string }>('SELECT data, updated_at FROM app_state_backup WHERE id = 1');
     if (!res.rows.length) return { exists: false };
     const db = res.rows[0].data;
