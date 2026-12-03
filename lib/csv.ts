@@ -1,6 +1,13 @@
 import type { Client, Currency, DB, Invoice } from './types';
 import { nextId } from './db';
 
+function stableKey(parts: (string | number)[]): string {
+  const s = parts.join('|');
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return 'AUTO-' + (h >>> 0).toString(36).toUpperCase();
+}
+
 export function normalizeHeader(h: string): string {
   return h
     .toLowerCase()
@@ -131,6 +138,7 @@ export function previewImport(text: string): ImportPreview {
   const mapping = detectMapping(headers);
   const errors: { line: number; reason: string }[] = [];
   const sample: ImportRow[] = [];
+  const occurrences = new Map<string, number>();
   rows.forEach((r, idx) => {
     const get = (k: FieldKey) => (mapping[k] != null ? (r[mapping[k] as number] ?? '') : '');
     const clientName = get('cliente');
@@ -147,10 +155,13 @@ export function previewImport(text: string): ImportPreview {
     if (!dueDate) errors.push({ line: idx + 2, reason: 'Fecha de pago (vencimiento) inválida o ausente' });
     if (clientName && amount != null && amount > 0 && issueDate && dueDate) {
       const cond = parseAmount(get('condicion'));
+      const keyBase = `${docId}|${clientName}|${issueDate}|${dueDate}|${amount}`;
+      const occ = occurrences.get(keyBase) ?? 0;
+      occurrences.set(keyBase, occ + 1);
       sample.push({
         clientName,
         docId,
-        number: get('numero') || `IMP-${idx + 1}`,
+        number: get('numero') || stableKey([keyBase, occ]),
         amount,
         currency: mapping.moneda != null ? parseCurrency(get('moneda')) : 'PEN',
         issueDate,
@@ -169,6 +180,7 @@ export function commitImport(db: DB, text: string): { clients: number; invoices:
   let clientsCreated = 0;
   let invoicesCreated = 0;
   let errors = 0;
+  const occurrences = new Map<string, number>();
   rows.forEach((r, idx) => {
     const get = (k: FieldKey) => (mapping[k] != null ? (r[mapping[k] as number] ?? '') : '');
     const clientName = get('cliente');
@@ -197,7 +209,10 @@ export function commitImport(db: DB, text: string): { clients: number; invoices:
       db.clients.push(client);
       clientsCreated++;
     }
-    const number = get('numero') || `IMP-${idx + 1}`;
+    const keyBase = `${docId}|${clientName}|${issueDate}|${dueDate}|${amount}`;
+    const occ = occurrences.get(keyBase) ?? 0;
+    occurrences.set(keyBase, occ + 1);
+    const number = get('numero') || stableKey([keyBase, occ]);
     const dup = db.invoices.some((i) => i.clientId === client!.id && i.number === number && i.dueDate === dueDate && i.amount === amount);
     if (dup) return;
     const inv: Invoice = {
