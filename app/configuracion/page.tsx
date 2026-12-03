@@ -8,6 +8,14 @@ export default function ConfiguracionPage() {
   const { data, error, reload, mutate } = usePayload();
   const [form, setForm] = useState<{ businessName: string; exchangeRate: string; paymentInfo: string; paymentLink: string; weights: Record<string, string>; bands: Record<string, string> } | null>(null);
   const [saved, setSaved] = useState(false);
+  const [backup, setBackup] = useState<{ exists: boolean; updatedAt?: string; counts?: { clients: number; invoices: number; promises: number; actions: number } } | null>(null);
+
+  useEffect(() => {
+    fetch('/api/backup')
+      .then((r) => r.json())
+      .then(setBackup)
+      .catch(() => setBackup({ exists: false }));
+  }, []);
 
   useEffect(() => {
     if (data && !form) {
@@ -122,11 +130,45 @@ export default function ConfiguracionPage() {
               if (!window.confirm('¿Regenerar los datos de demostración? Se perderán los datos actuales.')) return;
               await fetch('/api/seed', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'demo' }) });
               await reload();
+              fetch('/api/backup').then((r) => r.json()).then(setBackup).catch(() => {});
             }}
           >
             Regenerar datos demo
           </button>
         </div>
+      </div>
+
+      <div className="panel" style={{ marginTop: 20 }}>
+        <h2>Copia de seguridad</h2>
+        <p style={{ fontSize: 13, color: 'var(--muted)' }}>
+          Antes de cada guardado se conserva automáticamente la versión previa de los datos. Puedes restaurarla si borraste o importaste algo por error.
+        </p>
+        {backup?.exists ? (
+          <>
+            <p style={{ fontSize: 13 }}>
+              Copia disponible ({backup.counts?.clients ?? 0} clientes · {backup.counts?.invoices ?? 0} facturas) del{' '}
+              {backup.updatedAt ? new Date(backup.updatedAt).toLocaleString('es-PE') : '—'}.
+            </p>
+            <button
+              className="btn secondary"
+              onClick={async () => {
+                if (!window.confirm('¿Restaurar la copia de seguridad? Se reemplazarán los datos actuales por la versión anterior.')) return;
+                const r = await fetch('/api/backup', { method: 'POST' });
+                if (!r.ok) {
+                  const j = await r.json().catch(() => ({}));
+                  window.alert(j?.error ?? 'No se pudo restaurar');
+                  return;
+                }
+                await reload();
+                fetch('/api/backup').then((r2) => r2.json()).then(setBackup).catch(() => {});
+              }}
+            >
+              Restaurar copia anterior
+            </button>
+          </>
+        ) : (
+          <p style={{ fontSize: 13 }}>Aún no hay copia: se creará automáticamente en el primer guardado o cambio de datos.</p>
+        )}
       </div>
     </>
   );
